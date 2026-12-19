@@ -177,9 +177,31 @@ def _check_claude_flags() -> None:
         )
 
 
+def _agent_cwd() -> str | None:
+    """Directory to run a CLI backend in.
+
+    A coding-agent CLI started inside this repository loads the repository's
+    instruction files (AGENTS.md / CLAUDE.md), its hooks and the caller's own
+    session context, and then answers *that* instead of the prompt we sent. In a
+    cloud session this silently turns a whole screening run into
+    "maybe / Unable to determine" with no error: the call succeeds, the answer is
+    just about something else. `--bare` avoids it but needs ANTHROPIC_API_KEY, so
+    without one, run the CLI from an empty directory outside the repository.
+    Set MA_LLM_CWD to override; MA_LLM_CWD=. restores the old behaviour.
+    """
+    override = os.environ.get("MA_LLM_CWD")
+    if override:
+        return None if override == "." else override
+    d = Path(tempfile.gettempdir()) / "ma-llm-cwd"
+    d.mkdir(parents=True, exist_ok=True)
+    return str(d)
+
+
 def _run(cmd: list[str], prompt: str, timeout: int, name: str) -> str:
+    cwd = _agent_cwd() if cmd[0] in CLI_BINARIES.values() else None
     try:
-        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
+                           timeout=timeout, cwd=cwd)
     except FileNotFoundError:
         raise LLMError(f"{name}: `{cmd[0]}` not found on PATH")
     except subprocess.TimeoutExpired:
