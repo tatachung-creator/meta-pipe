@@ -48,12 +48,20 @@ def download_pdf(url, output_path, timeout=30, max_retries=3, sleep_between_retr
             )
             resp.raise_for_status()
 
-            # Check if response is actually a PDF
-            content_type = resp.headers.get("Content-Type", "")
-            if "pdf" not in content_type.lower() and not url.endswith(".pdf"):
-                # Sometimes PDFs have wrong content-type, check magic bytes
-                if not resp.content.startswith(b"%PDF"):
-                    return False, "Not a PDF file (wrong content-type and magic bytes)"
+            # Check if the response really is a PDF.
+            # The magic bytes are checked for EVERY response, whatever the URL
+            # ends with and whatever Content-Type says. A repository that serves
+            # a login wall, a "preparing your download" interstitial or an error
+            # page at a URL ending in .pdf (PMC and several publishers do) would
+            # otherwise be saved as a valid PDF and only surface much later, as
+            # an unreadable file or silently wrong extracted numbers.
+            if not resp.content.startswith(b"%PDF"):
+                content_type = resp.headers.get("Content-Type", "")
+                head = resp.content[:200].decode("utf-8", "replace").strip()[:80]
+                return False, (
+                    f"Not a PDF: {len(resp.content):,} bytes, "
+                    f"Content-Type {content_type or 'none'}, starts with {head!r}"
+                )
 
             # Ensure parent directory exists
             output_path.parent.mkdir(parents=True, exist_ok=True)
